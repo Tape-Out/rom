@@ -1,25 +1,19 @@
 package Rom;
 
-// 片上只读存储。控制口照 ICS55 ROM 宏的形状做成会停顿的 RegTarget：宏在时钟沿采样地址，
-// 下一拍才出数（宏手册 Read Cycle），逻辑实现也晚一拍答，换成宏时接口与时序都不动。
-// 内容是构建时的镜像（RomImage，由 tools/romimage.py 生成），查表逻辑在 RomTable（BH）里。
-
 import Vector::*;
 import RegIf::*;
 import RomImage::*;
 import RomTable::*;
 
 typedef struct {
-  Bit#(0) none;
+  Bool zeroWait;
 } RomCfg;
 
 interface RomIfc#(numeric type aw, numeric type dw, numeric type words);
   interface RegTarget#(aw, dw) mem;
 endinterface
 
-// 表作为值传进来：同一个模块既能装烧进去的镜像，也能让测试台装一张不对称的图案，
-// 把每个下标都读一遍
-module mkRomOf#(Vector#(words, Bit#(32)) tbl)(RegTarget#(aw, dw))
+module mkRomOfCfg#(Bool zeroWait, Vector#(words, Bit#(32)) tbl)(RegTarget#(aw, dw))
     provisos (Add#(0, dw, 32), Add#(_a, TLog#(words), aw));
 
   Reg#(Bool)        ans  <- mkReg(False);
@@ -30,11 +24,9 @@ module mkRomOf#(Vector#(words, Bit#(32)) tbl)(RegTarget#(aw, dw))
 
   Integer n = valueOf(words);
 
-  // 状态只有这一条规则写，方法只发线
-  rule step;
+  rule step (!zeroWait);
     if (takeV) begin
       Bit#(aw) idx = takeR.addr >> 2;
-      // 下标比较在地址全宽上做：截成 TLog 位再比，超出的地址会绕回来读到别的字
       Bool oob = idx >= fromInteger(n);
       Bit#(TLog#(words)) i = truncate(idx);
       Bool bad = takeR.write || oob;
@@ -44,21 +36,35 @@ module mkRomOf#(Vector#(words, Bit#(32)) tbl)(RegTarget#(aw, dw))
       ans <= False;
   endrule
 
+  Bit#(aw) zIdx = takeR.addr >> 2;
+  Bool zOob = zIdx >= fromInteger(n);
+  Bit#(TLog#(words)) zI = truncate(zIdx);
+  Bool zBad = takeR.write || zOob;
+
   method Action req(Bool valid, RegReq#(aw, dw) r);
-    if (valid && !ans) begin
+    if (zeroWait) begin
+      takeV <= valid;
+      takeR <= r;
+    end else if (valid && !ans) begin
       takeV <= True;
       takeR <= r;
     end
   endmethod
-  method Bool ready = !ans;
-  method Bool rspValid = ans;
-  method RegRsp#(dw) rsp = rspR;
+  method Bool ready = zeroWait ? True : !ans;
+  method Bool rspValid = zeroWait ? takeV : ans;
+  method RegRsp#(dw) rsp = zeroWait ? RegRsp { rdata: zBad ? 0 : tbl[zI], err: zBad } : rspR;
+endmodule
+
+module mkRomOf#(Vector#(words, Bit#(32)) tbl)(RegTarget#(aw, dw))
+    provisos (Add#(0, dw, 32), Add#(_a, TLog#(words), aw));
+  RegTarget#(aw, dw) t <- mkRomOfCfg(False, tbl);
+  return t;
 endmodule
 
 module mkRom#(RomCfg cfg)(RomIfc#(aw, dw, words))
     provisos (Add#(0, dw, 32), Add#(_a, TLog#(words), aw));
   Vector#(words, Bit#(32)) tbl = fill(image);
-  RegTarget#(aw, dw) t <- mkRomOf(tbl);
+  RegTarget#(aw, dw) t <- mkRomOfCfg(cfg.zeroWait, tbl);
   interface mem = t;
 endmodule
 

@@ -14,7 +14,9 @@ out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 out.mkdir(parents=True, exist_ok=True)
 cfg = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
 label = cfg.get("label", "")
-words = int(cfg.get("knobs", {}).get("words", 64))
+knobs = cfg.get("knobs", {})
+words = int(knobs.get("words", 64))
+zero_wait = bool(knobs.get("zeroWait", False))
 
 here = pathlib.Path(__file__).resolve().parent.parent
 image = []
@@ -49,7 +51,7 @@ module mkRom@L@Tb(Empty);
   function Bit#(32) pat(Integer i) = 32'h9E3779B9 * fromInteger(i + 1);
   Vector#(@WORDS@, Bit#(32)) patTbl = genWith(pat);
   RegTarget#(16, 32)       a <- mkRomOf(patTbl);
-  RomIfc#(16, 32, @WORDS@) b <- mkRom(RomCfg { none: ? });
+  RomIfc#(16, 32, @WORDS@) b <- mkRom(RomCfg { zeroWait: @ZW@ });
 
   Reg#(UInt#(32))       cyc     <- mkReg(0);
   Reg#(Bool)            toB     <- mkReg(False);
@@ -65,6 +67,7 @@ module mkRom@L@Tb(Empty);
   // take 看不见。这里不看 hold，线上每一拍都数
   Reg#(UInt#(32))       onWire  <- mkReg(0);
   Reg#(Bool)            same    <- mkReg(False);
+  Reg#(Bool)            sameB   <- mkReg(False);
   Reg#(Bool)            bad     <- mkReg(False);
   Reg#(Bit#(16))        i       <- mkReg(0);
 
@@ -90,7 +93,8 @@ module mkRom@L@Tb(Empty);
     got[0] <= True;
     pres[1] <= False;
     answers <= answers + 1;
-    if (firstNow) same <= True;
+    if (firstNow && !toB) same <= True;
+    if (firstNow && toB) sameB <= True;
   endrule
 
   function Stmt xfer(Bool toRom, Bit#(16) addr, Bool w, Bit#(32) v) = seq
@@ -126,6 +130,8 @@ module mkRom@L@Tb(Empty);
     action
       Bool wrong = False;
       if (same) begin $display("FAIL an answer came in the same cycle as its request"); wrong = True; end
+      if (@ZW@ && !sameB) begin $display("FAIL zeroWait ROM did not answer in the same cycle"); wrong = True; end
+      if (!@ZW@ && sameB) begin $display("FAIL 1-cycle ROM answered in the same cycle"); wrong = True; end
       if (answers != issued) begin $display("FAIL %0d requests got %0d answers", issued, answers); wrong = True; end
       if (onWire != issued) begin $display("FAIL %0d requests but %0d cycles with an answer on the wire", issued, onWire); wrong = True; end
       if (wrong) bad <= True;
@@ -159,6 +165,7 @@ endpackage
 '''
 
 txt = (TEMPLATE.replace("@L@", label).replace("@WORDS@", str(words))
+       .replace("@ZW@", "True" if zero_wait else "False")
        .replace("@PAST@", f"{words * 4:04X}").replace("@BOOT@", "\n".join(boot))
        .replace("@VERDICT@", verdict))
 
