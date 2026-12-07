@@ -1,46 +1,42 @@
-# rom
+<div align="center">
 
-Boot ROM with a build-time image.
+<h1>rom</h1>
 
-![maturity](https://img.shields.io/badge/maturity-simulated-yellow) ![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0%20OR%20MulanPSL--2.0-blue)
+<a href="https://github.com/Tape-Out/xrspec"><img alt="spec" src="https://img.shields.io/badge/spec-v0.3-2E3440?style=flat-square"></a>
+<img alt="lang" src="https://img.shields.io/badge/lang-BSV+BH-4C6A92?style=flat-square">
+<img alt="bus" src="https://img.shields.io/badge/bus-flat-5E81AC?style=flat-square">
+<a href="LICENSE-MIT"><img alt="MIT" src="https://img.shields.io/badge/MIT-5E81AC?style=flat-square"></a>
+<a href="LICENSE-APACHE"><img alt="Apache-2.0" src="https://img.shields.io/badge/Apache--2.0-6D8CB5?style=flat-square"></a>
+<a href="LICENSE-MULAN"><img alt="MulanPSL-2.0" src="https://img.shields.io/badge/MulanPSL--2.0-8FC6D6?style=flat-square"></a>
 
-Part of the [Tape-Out](https://github.com/Tape-Out) IP library: Bluespec IP over the
-bus-neutral contracts in [`hwcore`](https://github.com/Tape-Out/hwcore), assembled by
-[`xirang`](https://github.com/Tape-Out/xirang). Maturity runs `planned` -> `simulated` ->
-`fpga-proven` -> `asic-ready` -> `silicon-proven`.
+<sub>Read-only memory with a build-time image, supporting 1-cycle macro timing or 0-wait LUT lookup.</sub>
 
-## Status
+</div>
 
-Simulated. A read-only memory of `words` 32-bit words whose contents are fixed at build time. It answers one cycle after each request, which is the read timing of the ICS55 ROM macro (address and chip enable clocked, data out after the edge), so replacing the logic with the macro later changes neither the interface nor the timing. Writes and addresses past the last word answer with an error.
+<hr>
 
-The image is `image/boot.hex`, one 32-bit word per line. `tools/romimage.py` turns it into `hwsrc/RomImage.bs`, a Bluespec Haskell list. `RomTable.bs` pads the list with zeros to the ROM size, which is a numeric type, and stops the build if the image does not fit. `Rom.bsv` is the stalling target. It takes the table as a value, so the testbench can load a pattern of its own. The default image is two instructions that jump to 0x8000_0000.
+<h3>Configuration</h3>
 
-The testbench loads an asymmetric pattern and reads every word back. It checks that no answer comes in the cycle of its request, that the address just past the end and the top of the window answer with an error, that a write answers with an error and changes nothing, and that each request gets exactly one answer even though the requester still holds the request in the answer cycle. It then reads the built image and checks it against `image/boot.hex`.
+<div align="center">
+<table>
+<tr><th align="center" valign="middle"><small>Knob</small></th><th align="center" valign="middle"><small>Default</small></th><th align="center" valign="middle"><small>Type / Domain</small></th><th align="center" valign="middle"><small>Description</small></th></tr>
+<tr><td align="center" valign="middle"><small><code>words</code></small></td><td align="center" valign="middle"><small><code>64</code></small></td><td align="center" valign="middle"><small><code>[4, 256]</code></small></td><td align="center" valign="middle"><small>Parameter words</small></td></tr>
+<tr><td align="center" valign="middle"><small><code>zeroWait</code></small></td><td align="center" valign="middle"><small><code>False</code></small></td><td align="center" valign="middle"><small><code>bool</code></small></td><td align="center" valign="middle"><small>Feature toggle zeroWait</small></td></tr>
+</table>
+</div>
 
-To change the image, edit `image/boot.hex` and run `python3 tools/romimage.py image/boot.hex > hwsrc/RomImage.bs`. The generated logic changes, so the area table has to be measured again.
+<hr>
 
-## Parameters
+<h3>Usage</h3>
 
-| Parameter | Range | Meaning |
-| :--: | :--: | :-- |
-| `words` | 4 to 256 | ROM size in 32-bit words |
+```console
+$ ran lint rom
+$ ran test rom
+$ ran export rom -f rdl
+```
 
-The Verilog from the picorv32 era, `mrom_mmio.v`, stays in the repository as history only and is not part of the build.
+<hr>
 
-The ICS55 ROM macro implementation is not provided yet: its Verilog model cannot run in Bluesim, and the macro starts at 256 words. Booting a reference SoC from the ROM needs a reset vector parameter on `hart` as well.
+<h3>License</h3>
 
-## Specification sources
-
-The specifications this IP is implemented against, with their links, digests and the clause-by-clause comparison, are kept on the [`spec` branch](https://github.com/Tape-Out/rom/tree/spec).
-
-## License
-
-任选其一：
-
-- [MIT](LICENSE-MIT)
-- [Apache 2.0](LICENSE-APACHE)
-- [木兰宽松许可证 第2版](LICENSE-MULAN)
-
-`SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0`
-
-除非另行说明，你提交的贡献按上述三者同时授权，不附加其他条件。
+Licensed under [MIT](LICENSE-MIT), [Apache-2.0](LICENSE-APACHE), or [MulanPSL-2.0](LICENSE-MULAN).
